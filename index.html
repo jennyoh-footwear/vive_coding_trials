@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>동전 머지</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    background: #f2f4f6; color: #191f28;
+    display: flex; justify-content: center; min-height: 100vh;
+  }
+  .app { width: 100%; max-width: 420px; padding: 20px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .header { display: flex; justify-content: space-between; align-items: center; }
+  .title { font-size: 20px; font-weight: 700; }
+  .scores { display: flex; gap: 16px; font-size: 13px; color: #8b95a1; text-align: right; }
+  .scores b { display: block; font-size: 18px; color: #191f28; }
+  .goalbar { background: #fff; border-radius: 16px; padding: 12px 16px; font-size: 14px; }
+  .goalbar .row { display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .progress { height: 8px; background: #e5e8eb; border-radius: 4px; overflow: hidden; }
+  .progress div { height: 100%; background: #3182f6; width: 0; transition: width .3s; }
+  .queue { display: flex; justify-content: space-between; align-items: center; background: #fff; border-radius: 16px; padding: 10px 14px; }
+  .slot { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; color: #8b95a1; }
+  .chip {
+    width: 46px; height: 46px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; color: #fff; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18);
+  }
+  .chip.empty { background: #e5e8eb; color: #8b95a1; box-shadow: none; }
+  .board {
+    position: relative; background: #fff; border-radius: 20px; padding: 10px;
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; user-select: none;
+  }
+  .board.shake { animation: shake .3s; }
+  @keyframes shake { 0%,100% { transform: translate(0,0); } 25% { transform: translate(-3px,2px); } 75% { transform: translate(3px,-2px); } }
+  .column {
+    display: flex; flex-direction: column-reverse; gap: 4px;
+    min-height: 360px; padding: 4px; border-radius: 12px; cursor: pointer; background: #f9fafb;
+  }
+  .column:hover { background: #eef3ff; }
+  .coin {
+    width: 100%; aspect-ratio: 1; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: #fff; box-shadow: inset 0 -3px 0 rgba(0,0,0,.18);
+    animation: pop .2s ease-out;
+  }
+  .coin.merged { animation: merge .35s ease-out; }
+  @keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes merge { 0% { transform: scale(1.3); filter: brightness(1.4); } 100% { transform: scale(1); } }
+  .popup {
+    position: absolute; left: 50%; top: 40%; transform: translate(-50%, 0);
+    font-size: 22px; font-weight: 800; color: #3182f6; pointer-events: none;
+    animation: float 0.9s ease-out forwards; white-space: nowrap; text-shadow: 0 2px 6px rgba(0,0,0,.15);
+  }
+  .popup.combo { color: #f04452; font-size: 28px; }
+  @keyframes float { 0% { opacity: 1; transform: translate(-50%, 0) scale(.8); } 100% { opacity: 0; transform: translate(-50%, -60px) scale(1.1); } }
+  .status { height: 44px; display: flex; justify-content: center; align-items: center; background: #fff; border-radius: 16px; font-size: 13px; color: #8b95a1; text-align: center; padding: 0 12px; }
+  .btns { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  button {
+    border: none; border-radius: 14px; padding: 13px 6px; font-size: 14px; font-weight: 600;
+    background: #fff; color: #191f28; cursor: pointer;
+  }
+  button.primary { background: #3182f6; color: #fff; }
+  button:disabled { opacity: .4; cursor: default; }
+  .overlay {
+    position: absolute; inset: 0; border-radius: 20px;
+    background: rgba(25,31,40,.7); display: none;
+    flex-direction: column; justify-content: center; align-items: center; gap: 12px; color: #fff; text-align: center; padding: 20px;
+  }
+  .overlay.show { display: flex; }
+  .overlay h2 { font-size: 22px; }
+  .overlay p { font-size: 14px; opacity: .85; }
+  .overlay button { width: 100%; max-width: 240px; }
+  .toast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #191f28; color: #fff; padding: 8px 14px; border-radius: 12px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 5; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="header">
+    <div class="title">동전 머지</div>
+    <div class="scores">
+      <div>점수<b id="score">0</b></div>
+      <div>최고<b id="best">0</b></div>
+    </div>
+  </div>
+
+  <div class="goalbar">
+    <div class="row"><span>목표 <b id="goalText"></b></span><span>남은 수 <b id="movesLeft"></b></span></div>
+    <div class="progress"><div id="progressBar"></div></div>
+  </div>
+
+  <div class="queue">
+    <div class="slot">다음<div class="chip" id="nextChip"></div></div>
+    <div class="slot">보관<div class="chip empty" id="holdChip">비어 있음</div></div>
+    <div style="font-size:12px;color:#8b95a1;text-align:right;line-height:1.5">칸 클릭 또는 1~5 키<br>H 키: 보관</div>
+  </div>
+
+  <div class="board" id="board">
+    <div class="overlay" id="overlay">
+      <h2 id="overTitle"></h2>
+      <p id="overText"></p>
+      <button class="primary" id="btnContinue">📺 광고 보고 맨 윗줄 삭제 후 계속</button>
+      <button id="btnRestart">다시 시작</button>
+    </div>
+  </div>
+
+  <div class="status" id="status">같은 동전이 위·옆으로 붙으면 합쳐져요</div>
+
+  <div class="btns">
+    <button id="btnHold">🔁 보관</button>
+    <button id="btnHammer">🔨 제거 (광고)</button>
+    <button id="btnRestartBottom">새 게임</button>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ===== 설정 =====
+const COLS = 5;
+const ROWS = 7;               // 칸 최대 높이
+const MOVES_MAX = 40;         // 목표 모드: 제한 수
+const GOAL = 100000000;       // 목표 금액 1억
+const VALUES = [10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000, 500000,
+                1000000, 5000000, 10000000, 50000000, 100000000];
+const SPAWN = [10, 50, 100, 500, 1000];
+const SPAWN_W = [35, 30, 20, 10, 5];
+const COLORS = {
+  10: "#8b95a1", 50: "#00b493", 100: "#3182f6", 500: "#8b5cf6",
+  1000: "#f59e0b", 5000: "#ef4444", 10000: "#ec4899", 50000: "#14b8a6",
+  100000: "#6366f1", 500000: "#f97316", 1000000: "#84cc16", 5000000: "#06b6d4",
+  10000000: "#a855f7", 50000000: "#e11d48", 100000000: "#facc15"
+};
+
+// ===== 상태 =====
+let cols, cur, next, hold, score, moves, over, won, holdUsed, best;
+best = Number(localStorage.getItem("coinMergeBest") || 0);
+
+function label(v) {
+  if (v >= 1e8) return (v / 1e8) + "억";
+  if (v >= 1e4) return (v / 1e4) + "만";
+  if (v >= 1000) return (v / 1000) + "천";
+  return v + "원";
+}
+function spawn() {
+  const total = SPAWN_W.reduce((a, b) => a + b, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < SPAWN.length; i++) {
+    r -= SPAWN_W[i];
+    if (r < 0) return SPAWN[i];
+  }
+  return SPAWN[0];
+}
+function nextValue(v) {
+  return VALUES[Math.min(VALUES.indexOf(v) + 1, VALUES.length - 1)];
+}
+
+function newGame() {
+  cols = Array.from({ length: COLS }, () => []);
+  score = 0; moves = MOVES_MAX; over = false; won = false;
+  hold = null; holdUsed = false;
+  cur = spawn(); next = spawn();
+  document.getElementById("overlay").classList.remove("show");
+  setStatus("같은 동전이 위·옆으로 붙으면 합쳐져요");
+  render();
+}
+
+// ===== 게임 로직 =====
+function drop(c) {
+  if (over) return;
+  if (cols[c].length >= ROWS) { toast("이 칸은 가득 찼어요"); return; }
+
+  cols[c].push(cur);
+  cur = next; next = spawn();
+  holdUsed = false;
+  moves--;
+
+  const { merges, gained, maxCombo } = resolve(c);
+
+  if (merges > 0) {
+    score += gained;
+    if (score > best) { best = score; localStorage.setItem("coinMergeBest", best); }
+    const boardEl = document.getElementById("board");
+    boardEl.classList.remove("shake"); void boardEl.offsetWidth; boardEl.classList.add("shake");
+    showPopup(`+${label(gained)}`, maxCombo > 1 ? `${maxCombo}연쇄 ×${multiplier(maxCombo)}` : null);
+  }
+
+  render();
+  checkEnd();
+}
+
+// 합체 해결: 세로(같은 칸 위) + 가로(옆 칸 맨 위) 반복
+function resolve(startCol) {
+  let merges = 0, gained = 0, combo = 0, maxCombo = 0;
+  let changed = true;
+  while (changed) {
+    changed = false;
+    // 세로 합체
+    for (let c = 0; c < COLS; c++) {
+      const s = cols[c];
+      while (s.length >= 2 && s[s.length - 1] === s[s.length - 2]) {
+        const v = s.pop(); s.pop();
+        const nv = nextValue(v);
+        s.push(nv);
+        combo++; merges++; changed = true;
+        gained += nv * multiplier(combo);
+        maxCombo = Math.max(maxCombo, combo);
+        flashAt(c, s.length - 1);
+      }
+    }
+    // 가로 합체 (옆 칸 맨 위 동전이 같으면 왼쪽 칸으로 합침)
+    for (let c = 0; c < COLS - 1; c++) {
+      const a = cols[c], b = cols[c + 1];
+      if (a.length && b.length && a[a.length - 1] === b[b.length - 1]) {
+        const v = a.pop(); b.pop();
+        const nv = nextValue(v);
+        a.push(nv);
+        combo++; merges++; changed = true;
+        gained += nv * multiplier(combo);
+        maxCombo = Math.max(maxCombo, combo);
+        flashAt(c, a.length - 1);
+      }
+    }
+  }
+  return { merges, gained, maxCombo };
+}
+function multiplier(n) { return Math.min(n, 5); }
+
+function checkEnd() {
+  const maxVal = Math.max(...cols.flat(), 0);
+  if (maxVal >= GOAL) {
+    won = true; over = true;
+    showOverlay("🎉 목표 달성!", `${label(GOAL)} 달성 · 점수 ${score.toLocaleString()}점 · 남은 수 ${moves}`, false);
+    return;
+  }
+  const full = cols.every(col => col.length >= ROWS);
+  if (moves <= 0 || full) {
+    over = true;
+    showOverlay("게임 오버", `점수 ${score.toLocaleString()}점 · 최고 동전 ${label(maxVal)}`, true);
+  }
+}
+
+function showOverlay(title, text, canContinue) {
+  document.getElementById("overTitle").textContent = title;
+  document.getElementById("overText").textContent = text;
+  document.getElementById("btnContinue").style.display = canContinue ? "block" : "none";
+  document.getElementById("overlay").classList.add("show");
+}
+
+// 보관: 현재 동전과 보관 동전 교체 (한 수에 한 번)
+function holdCoin() {
+  if (over) return;
+  if (holdUsed) { toast("이번 수에는 이미 보관했어요"); return; }
+  if (hold === null) {
+    hold = cur; cur = next; next = spawn();
+  } else {
+    [hold, cur] = [cur, hold];
+  }
+  holdUsed = true;
+  render();
+}
+
+// 광고 보상 연동 지점 (앱인토스 보상형 광고 SDK로 교체)
+function showRewardedAd(onReward) {
+  // TODO: 앱인토스 광고 SDK 호출 → 시청 완료 시 onReward 실행
+  toast("(프로토타입) 광고 시청 완료");
+  setTimeout(onReward, 300);
+}
+
+document.getElementById("btnContinue").onclick = () => {
+  showRewardedAd(() => {
+    // 맨 윗줄 삭제: 가장 높은 층에 있는 동전들을 모두 제거
+    const topH = Math.max(...cols.map(col => col.length));
+    cols.forEach(col => { if (col.length === topH) col.pop(); });
+    if (moves <= 0) moves = 5;     // 광고 보상: 추가 수 5회
+    over = false;
+    document.getElementById("overlay").classList.remove("show");
+    render();
+  });
+};
+
+document.getElementById("btnHammer").onclick = () => {
+  if (over) return;
+  showRewardedAd(() => {
+    let target = -1, maxH = 0;
+    cols.forEach((col, i) => { if (col.length > maxH) { maxH = col.length; target = i; } });
+    if (target < 0) return;
+    cols[target].pop();
+    render();
+  });
+};
+
+document.getElementById("btnHold").onclick = holdCoin;
+document.getElementById("btnRestart").onclick = newGame;
+document.getElementById("btnRestartBottom").onclick = newGame;
+
+// ===== 렌더링 =====
+const boardEl = document.getElementById("board");
+function render() {
+  [...boardEl.querySelectorAll(".column")].forEach(el => el.remove());
+  cols.forEach((col, c) => {
+    const colEl = document.createElement("div");
+    colEl.className = "column";
+    colEl.dataset.col = c;
+    colEl.onclick = () => drop(c);
+    col.forEach(v => {
+      const coin = document.createElement("div");
+      coin.className = "coin";
+      coin.style.background = COLORS[v];
+      coin.textContent = label(v);
+      colEl.appendChild(coin);
+    });
+    boardEl.insertBefore(colEl, document.getElementById("overlay"));
+  });
+
+  document.getElementById("score").textContent = score.toLocaleString();
+  document.getElementById("best").textContent = best.toLocaleString();
+  document.getElementById("goalText").textContent = label(GOAL);
+  document.getElementById("movesLeft").textContent = moves;
+  const maxVal = Math.max(...cols.flat(), 0);
+  const progress = Math.min(1, Math.log(Math.max(maxVal, 10) / 10) / Math.log(GOAL / 10));
+  document.getElementById("progressBar").style.width = (progress * 100).toFixed(1) + "%";
+
+  const nc = document.getElementById("nextChip");
+  nc.textContent = label(next); nc.style.background = COLORS[next];
+  const hc = document.getElementById("holdChip");
+  if (hold === null) { hc.textContent = "비어 있음"; hc.className = "chip empty"; hc.style.background = ""; }
+  else { hc.textContent = label(hold); hc.className = "chip"; hc.style.background = COLORS[hold]; }
+
+  document.getElementById("btnHold").disabled = over || holdUsed;
+  document.getElementById("btnHammer").disabled = over;
+}
+
+function flashAt(c, idx) {
+  // 렌더 전이라 나중에 적용할 수 있도록 표시만 저장
+  pendingFlash.push([c, idx]);
+}
+let pendingFlash = [];
+// render 후 플래시 적용을 위해 hook
+const _render = render;
+render = function () {
+  _render();
+  pendingFlash.forEach(([c, idx]) => {
+    const colEl = boardEl.querySelector(`.column[data-col="${c}"]`);
+    if (!colEl) return;
+    const coin = colEl.children[colEl.children.length - 1 - idx];
+    if (coin) coin.classList.add("merged");
+  });
+  pendingFlash = [];
+};
+
+function showPopup(text, sub) {
+  const el = document.createElement("div");
+  el.className = "popup";
+  el.innerHTML = text + (sub ? `<div class="combo" style="font-size:16px">${sub}</div>` : "");
+  boardEl.appendChild(el);
+  setTimeout(() => el.remove(), 900);
+}
+
+function setStatus(t) { document.getElementById("status").textContent = t; }
+let toastTimer;
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1400);
+}
+
+// 키보드: 1~5 칸 선택, H 보관
+document.addEventListener("keydown", e => {
+  const n = Number(e.key);
+  if (n >= 1 && n <= COLS) drop(n - 1);
+  if (e.key === "h" || e.key === "H") holdCoin();
+});
+
+newGame();
+</script>
+</body>
+</html>
