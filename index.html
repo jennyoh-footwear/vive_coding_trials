@@ -119,7 +119,8 @@
 // ===== 설정 =====
 const COLS = 5;
 const ROWS = 5;               // 칸 최대 높이 (세로 5칸 고정)
-const MOVES_MAX = 50;         // 목표 모드: 제한 수
+const MOVES_MAX = 40;         // 목표 모드: 제한 수
+const AD_BONUS_MOVES = 10;    // 광고 보상: 추가 수
 const GOAL = 10000;           // 목표 금액 1만원
 const VALUES = [10, 50, 100, 500, 1000, 5000, 10000, 50000, 100000, 500000,
                 1000000, 5000000, 10000000, 50000000, 100000000];
@@ -272,7 +273,7 @@ document.getElementById("btnContinue").onclick = () => {
     // 맨 윗줄 삭제: 가장 높은 층에 있는 동전들을 모두 제거
     const topH = Math.max(...cols.map(col => col.length));
     cols.forEach(col => { if (col.length === topH) col.pop(); });
-    if (moves <= 0) moves = 5;     // 광고 보상: 추가 수 5회
+    if (moves <= 0) moves = AD_BONUS_MOVES;   // 광고 보상: 추가 수
     over = false;
     document.getElementById("overlay").classList.remove("show");
     render();
